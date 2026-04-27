@@ -1,0 +1,107 @@
+#include <AccelStepper.h>
+
+// ==================== НАЗНАЧЕНИЕ ПИНОВ ====================
+// Ось X: Direction (CM+) -> A1, Step (CLK+) -> A0
+#define X_DIR   A1
+#define X_STEP  A0
+
+// Ось Y: Direction (CM+) -> A7, Step (CLK+) -> A6
+#define Y_DIR   A7
+#define Y_STEP  A6
+
+// Ось Z: Direction (CM+) -> 48, Step (CLK+) -> 46
+#define Z_DIR   48
+#define Z_STEP  46
+// =========================================================
+
+AccelStepper motorX(AccelStepper::DRIVER, X_STEP, X_DIR);
+AccelStepper motorY(AccelStepper::DRIVER, Y_STEP, Y_DIR);
+AccelStepper motorZ(AccelStepper::DRIVER, Z_STEP, Z_DIR);
+
+void setup() {` 
+  Serial.begin(9600);        // Скорость снижена для помехоустойчивости
+  while (!Serial);           // Ждём подключения (для Mega)
+  delay(2000);               // Пауза на инициализацию
+  // Очищаем возможный мусор из буфера
+  while (Serial.available()) Serial.read();
+
+  motorX.setMaxSpeed(2000);
+  motorX.setAcceleration(800);
+  motorY.setMaxSpeed(2000);
+  motorY.setAcceleration(800);
+  motorZ.setMaxSpeed(1500);
+  motorZ.setAcceleration(600);
+
+  Serial.println(F("Ready. Commands: X<steps> Y<steps> Z<steps>"));
+  Serial.println(F("Example: X1000 Y-500 Z200"));
+  printPositions();
+}
+
+void loop() {
+  // Обработка команд из Serial
+  if (Serial.available()) {
+    String input = Serial.readStringUntil('\n');
+    input.trim();
+    if (input.length() == 0) return;
+
+    // Фильтруем странные символы (оставляем только печатные ASCII)
+    input.replace("\r", "");
+    input.replace("\n", "");
+    // Дополнительно можно убрать все не-ASCII, но оставим так.
+
+    long targetX = motorX.targetPosition();
+    long targetY = motorY.targetPosition();
+    long targetZ = motorZ.targetPosition();
+    bool moved = false;
+
+    int idx = 0;
+    while (idx < input.length()) {
+      if (input[idx] == ' ') { idx++; continue; }
+      char axis = input[idx]; idx++;
+      if (axis != 'X' && axis != 'Y' && axis != 'Z') {
+        Serial.print(F("Unknown axis: "));
+        Serial.println(axis);
+        continue;
+      }
+      String numStr = "";
+      while (idx < input.length() && (isDigit(input[idx]) || input[idx] == '-')) {
+        numStr += input[idx]; idx++;
+      }
+      if (numStr.length() == 0) continue;
+      long value = numStr.toInt();
+
+      if (axis == 'X') { motorX.moveTo(value); targetX = value; moved = true; }
+      else if (axis == 'Y') { motorY.moveTo(value); targetY = value; moved = true; }
+      else if (axis == 'Z') { motorZ.moveTo(value); targetZ = value; moved = true; }
+    }
+
+    if (moved) {
+      Serial.print(F("Moving: X=")); Serial.print(targetX);
+      Serial.print(F(" Y=")); Serial.print(targetY);
+      Serial.print(F(" Z=")); Serial.println(targetZ);
+    }
+  }
+
+  motorX.run();
+  motorY.run();
+  motorZ.run();
+
+  static unsigned long lastReport = 0;
+  if (millis() - lastReport >= 1000) {
+    lastReport = millis();
+    printPositions();
+  }
+}
+
+void printPositions() {
+  Serial.print(F("Pos: X="));
+  Serial.print(motorX.currentPosition());
+  Serial.print(F(" Y="));
+  Serial.print(motorY.currentPosition());
+  Serial.print(F(" Z="));
+  Serial.print(motorZ.currentPosition());
+  bool moving = (motorX.distanceToGo() != 0 ||
+                 motorY.distanceToGo() != 0 ||
+                 motorZ.distanceToGo() != 0);
+  Serial.println(moving ? F(" (moving)") : F(" (idle)"));
+}
